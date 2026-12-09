@@ -20,14 +20,12 @@ async function fetchJWKS(domain: string): Promise<JSONWebKeySet> {
 
 export const checkJWT: MiddlewareHandler<AppEnv> = async (c, next) => {
   const authHeader = c.req.header('Authorization');
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+  const match = authHeader?.match(/^Bearer\s+(\S+)$/);
+  if (!match) {
     return c.json({ error: 'Missing or invalid Authorization header' }, 401);
   }
 
-  const token = authHeader.slice(7).trim();
-  if (!token) {
-    return c.json({ error: 'Missing access token' }, 401);
-  }
+  const token = match[1];
 
   const domain = c.env.AUTH0_DOMAIN?.replace(/\/+$/, '');
   const audience = c.env.AUTH0_AUDIENCE;

@@ -63,7 +63,7 @@ app.onError((err, c) => {
       level: 'error',
       path: c.req.path,
       method: c.req.method,
-      error: err instanceof Error ? err.message : String(err),
+      error: err.message,
     })
   );
   return c.json({ error: 'Internal server error' }, 500);
