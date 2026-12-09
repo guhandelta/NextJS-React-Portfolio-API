@@ -1,0 +1,206 @@
+import { Hono } from 'hono';
+import { zValidator } from '@hono/zod-validator';
+import { and, desc, eq, inArray } from 'drizzle-orm';
+import slugify from 'slugify';
+import { z } from 'zod';
+import { blogs } from '../db/schema';
+import { checkJWT, checkRole, getAuth0User } from '../middleware/auth';
+import type { AppEnv } from '../types';
+
+const createBlogSchema = z.object({
+  title: z.string().trim().min(1).max(128),
+  subTitle: z.string().trim().min(1).max(128),
+  content: z.string().trim().min(1),
+  status: z.enum(['draft', 'published', 'deleted']).optional(),
+});
+
+const updateBlogSchema = createBlogSchema
+  .partial()
+  .extend({
+    slug: z
+      .string()
+      .trim()
+      .min(1)
+      .max(160)
+      .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Slug must be lowercase alphanumeric with hyphens')
+      .optional(),
+  })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: 'At least one field must be provided to update',
+  });
+
+function makeBaseSlug(title: string): string {
+  const base = slugify(title, { replacement: '-', lower: true, strict: true });
+  return base || 'post';
+}
+
+function isUniqueConstraintError(err: unknown): boolean {
+  return (
+    err instanceof Error &&
+    (err.message.includes('UNIQUE constraint failed') ||
+      (err.cause instanceof Error && err.cause.message.includes('UNIQUE constraint failed')))
+  );
+}
+
+export const blogsRoute = new Hono<AppEnv>()
+  .get('/', async (c) => {
+    const db = c.get('db');
+    const rows = await db
+      .select()
+      .from(blogs)
+      .where(eq(blogs.status, 'published'))
+      .orderBy(desc(blogs.createdAt));
+
+    const uniqueUserIds = [...new Set(rows.map((b) => b.userId))];
+    const authorEntries = await Promise.all(
+      uniqueUserIds.map(async (uid) => [uid, await getAuth0User(c.env, uid)] as const)
+    );
+    const authorMap = Object.fromEntries(authorEntries);
+
+    return c.json(
+      rows.map((blog) => ({
+        blog,
+        author: authorMap[blog.userId],
+      }))
+    );
+  })
+  .get('/me', checkJWT, checkRole('admin'), async (c) => {
+    const db = c.get('db');
+    const user = c.get('user')!;
+    const rows = await db
+      .select()
+      .from(blogs)
+      .where(
+        and(
+          eq(blogs.userId, user.sub),
+          inArray(blogs.status, ['draft', 'published'])
+        )
+      )
+      .orderBy(desc(blogs.updatedAt));
+
+    return c.json(rows);
+  })
+  .get('/s/:slug', async (c) => {
+    const db = c.get('db');
+    const slug = c.req.param('slug');
+    const [blog] = await db
+      .select()
+      .from(blogs)
+      .where(and(eq(blogs.slug, slug), eq(blogs.status, 'published')))
+      .limit(1);
+
+    if (!blog) {
+      return c.json({ error: 'Blog not found' }, 404);
+    }
+
+    const author = await getAuth0User(c.env, blog.userId);
+    return c.json({ blog, author });
+  })
+  .get('/:id', async (c) => {
+    const db = c.get('db');
+    const id = c.req.param('id');
+    const [blog] = await db
+      .select()
+      .from(blogs)
+      .where(and(eq(blogs.id, id), eq(blogs.status, 'published')))
+      .limit(1);
+
+    if (!blog) {
+      return c.json({ error: 'Blog not found' }, 404);
+    }
+    return c.json(blog);
+  })
+  .post(
+    '/',
+    checkJWT,
+    checkRole('admin'),
+    zValidator('json', createBlogSchema),
+    async (c) => {
+      const db = c.get('db');
+      const user = c.get('user')!;
+      const body = c.req.valid('json');
+      const now = new Date().toISOString();
+
+      const slug =
+        body.status === 'published'
+          ? `${makeBaseSlug(body.title)}-${crypto.randomUUID().slice(0, 6)}`
+          : null;
+
+      try {
+        const [created] = await db
+          .insert(blogs)
+          .values({
+            id: crypto.randomUUID(),
+            slug,
+            title: body.title,
+            subTitle: body.subTitle,
+            content: body.content,
+            status: body.status ?? 'draft',
+            userId: user.sub,
+            createdAt: now,
+            updatedAt: now,
+          })
+          .returning();
+
+        return c.json(created, 201);
+      } catch (err) {
+        if (isUniqueConstraintError(err)) {
+          return c.json({ error: 'A blog with this slug already exists' }, 409);
+        }
+        throw err;
+      }
+    }
+  )
+  .patch(
+    '/:id',
+    checkJWT,
+    checkRole('admin'),
+    zValidator('json', updateBlogSchema),
+    async (c) => {
+      const db = c.get('db');
+      const id = c.req.param('id');
+      const body = c.req.valid('json');
+
+      const [existing] = await db
+        .select()
+        .from(blogs)
+        .where(eq(blogs.id, id))
+        .limit(1);
+
+      if (!existing) {
+        return c.json({ error: 'Blog not found' }, 404);
+      }
+
+      let nextSlug = body.slug ?? existing.slug;
+      if (body.status === 'published' && !nextSlug) {
+        const candidate = makeBaseSlug(body.title ?? existing.title);
+        const [conflict] = await db
+          .select({ id: blogs.id })
+          .from(blogs)
+          .where(eq(blogs.slug, candidate))
+          .limit(1);
+        nextSlug = conflict
+          ? `${candidate}-${crypto.randomUUID().slice(0, 6)}`
+          : candidate;
+      }
+
+      try {
+        const [updated] = await db
+          .update(blogs)
+          .set({
+            ...body,
+            slug: nextSlug,
+            updatedAt: new Date().toISOString(),
+          })
+          .where(eq(blogs.id, id))
+          .returning();
+
+        return c.json(updated);
+      } catch (err) {
+        if (isUniqueConstraintError(err)) {
+          return c.json({ error: 'A blog with this slug already exists' }, 409);
+        }
+        throw err;
+      }
+    }
+  );
