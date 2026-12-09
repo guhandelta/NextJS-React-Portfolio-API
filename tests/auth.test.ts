@@ -149,14 +149,22 @@ describe('Auth0 JWT middleware and user lookup', () => {
 
     const fetchMock = vi.spyOn(globalThis, 'fetch');
 
-    // Token endpoint 500
+    // Token endpoint 500 (also verifies derived default tokenUrl + mgmtAudience when unset)
+    const derivedM2mEnv = {
+      ...ctx.env,
+      AUTH0_CLIENT_ID: 'cid',
+      AUTH0_CLIENT_SECRET: 'csec',
+    };
     fetchMock.mockResolvedValueOnce(new Response('err', { status: 500 }));
-    const fb2 = await getAuth0User(m2mEnv, 'user-token-500');
+    const fb2 = await getAuth0User(derivedM2mEnv, 'user-token-500');
     expect(fb2.user_id).toBe('user-token-500');
 
-    // Token endpoint missing access_token
+    // Token endpoint missing access_token (with explicit tokenUrl + mgmtAudience)
     fetchMock.mockResolvedValueOnce(Response.json({}));
-    const fb3 = await getAuth0User(m2mEnv, 'user-no-access-token');
+    const fb3 = await getAuth0User(
+      { ...m2mEnv, AUTH0_MGMT_AUDIENCE: 'https://guhaprasaanth.auth0.com/api/v2/' },
+      'user-no-access-token'
+    );
     expect(fb3.user_id).toBe('user-no-access-token');
 
     // Token succeeds, user lookup 404

@@ -98,7 +98,7 @@ let cachedMgmtToken: { token: string; expiresAt: number } | null = null;
 const authorCache = new Map<string, { profile: AuthorProfile; expiresAt: number }>();
 
 async function getManagementToken(env: EnvBindings): Promise<string | null> {
-  if (!env.AUTH0_TOKEN_URL || !env.AUTH0_CLIENT_ID || !env.AUTH0_CLIENT_SECRET) {
+  if (!env.AUTH0_CLIENT_ID || !env.AUTH0_CLIENT_SECRET) {
     return null;
   }
 
@@ -107,14 +107,19 @@ async function getManagementToken(env: EnvBindings): Promise<string | null> {
     return cachedMgmtToken.token;
   }
 
-  const res = await fetch(env.AUTH0_TOKEN_URL, {
+  const domain = env.AUTH0_DOMAIN.replace(/\/+$/, '');
+  const tokenUrl = env.AUTH0_TOKEN_URL || `${domain}/oauth/token`;
+  // Separate Management API audience from user JWT audience so custom Auth0 APIs work cleanly
+  const mgmtAudience = env.AUTH0_MGMT_AUDIENCE || `${domain}/api/v2/`;
+
+  const res = await fetch(tokenUrl, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
       grant_type: 'client_credentials',
       client_id: env.AUTH0_CLIENT_ID,
       client_secret: env.AUTH0_CLIENT_SECRET,
-      audience: env.AUTH0_AUDIENCE,
+      audience: mgmtAudience,
     }),
   });
 

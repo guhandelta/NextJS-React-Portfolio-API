@@ -2,13 +2,17 @@
 # Copy this file to `.dev.vars` and fill in your real credentials.
 # Never commit `.dev.vars` to git.
 
+# Public Auth0 vars live in wrangler.jsonc (override here only if needed)
 AUTH0_DOMAIN=https://guhaprasaanth.auth0.com
 AUTH0_AUDIENCE=https://guhaprasaanth.auth0.com/api/v2/
 AUTH0_NAMESPACE=https://guhaprasaanth.com
-AUTH0_TOKEN_URL=https://guhaprasaanth.auth0.com/oauth/token
-AUTH0_CLIENT_ID=your-auth0-client-id
-AUTH0_CLIENT_SECRET=your-auth0-client-secret
 
-# Optional: set explicitly to skip handle lookup, or add YOUTUBE_API_KEY for view counts/durations
-YOUTUBE_CHANNEL_ID=
+# Optional M2M credentials for dynamic Auth0 blog author lookup (falls back cleanly if omitted).
+# AUTH0_TOKEN_URL and AUTH0_MGMT_AUDIENCE default automatically from AUTH0_DOMAIN.
+AUTH0_CLIENT_ID=
+AUTH0_CLIENT_SECRET=
+AUTH0_TOKEN_URL=
+AUTH0_MGMT_AUDIENCE=
+
+# Optional: YOUTUBE_CHANNEL_ID is already set in wrangler.jsonc
 YOUTUBE_API_KEY=

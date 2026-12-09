@@ -3,6 +3,7 @@ import type * as schema from './db/schema';
 
 export interface EnvBindings extends CloudflareBindings {
   AUTH0_TOKEN_URL?: string;
+  AUTH0_MGMT_AUDIENCE?: string;
   AUTH0_CLIENT_ID?: string;
   AUTH0_CLIENT_SECRET?: string;
   YOUTUBE_API_KEY?: string;
