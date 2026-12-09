@@ -1,40 +1,36 @@
 {
   "name": "portfolio-api",
-  "version": "1.0.0",
-  "description": "Api endpoints for my portfolio website, using NodeJS and ExpressJS",
-  "main": "index.js",
+  "version": "2.0.0",
+  "description": "Portfolio API powered by Cloudflare Workers, Hono, TypeScript, and D1 (Drizzle ORM)",
+  "private": true,
+  "type": "module",
   "scripts": {
-    "start": "node index.js",
-    "dev": "nodemon index.js",
-    "populate": "node populate/index.js"
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate:local": "wrangler d1 migrations apply portfolio-db --local",
+    "db:migrate:remote": "wrangler d1 migrations apply portfolio-db --remote",
+    "db:seed:local": "wrangler d1 execute portfolio-db --local --file=./scripts/seed.sql",
+    "cf-typegen": "wrangler types --env-interface CloudflareBindings"
   },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/guhandelta/NextJS-React-Portfolio-API.git"
   },
-  "keywords": [
-    "Portfolio",
-    "API",
-    "NodeJS",
-    "Node"
-  ],
   "author": "Guhaprasaanth Nandagopal",
   "license": "ISC",
-  "bugs": {
-    "url": "https://github.com/guhandelta/NextJS-React-Portfolio-API/issues"
-  },
-  "homepage": "https://github.com/guhandelta/NextJS-React-Portfolio-API#readme",
   "dependencies": {
-    "body-parser": "^1.19.0",
-    "express": "^4.17.1",
-    "express-jwt": "^6.0.0",
-    "jwks-rsa": "^1.8.1",
-    "mongoose": "^5.9.27",
-    "request": "^2.88.2",
-    "slugify": "^1.4.5",
-    "unique-slug": "^2.0.2"
+    "@hono/zod-validator": "^0.4.3",
+    "drizzle-orm": "^0.38.3",
+    "hono": "^4.6.16",
+    "jose": "^5.9.6",
+    "slugify": "^1.6.6",
+    "zod": "^3.24.1"
   },
   "devDependencies": {
-    "nodemon": "^2.0.4"
+    "drizzle-kit": "^0.30.1",
+    "typescript": "^5.7.3",
+    "wrangler": "^4.172.1"
   }
 }
