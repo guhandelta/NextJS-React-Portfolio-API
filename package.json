@@ -8,6 +8,9 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
     "db:generate": "drizzle-kit generate",
     "db:migrate:local": "wrangler d1 migrations apply portfolio-db --local",
     "db:migrate:remote": "wrangler d1 migrations apply portfolio-db --remote",
@@ -29,8 +32,10 @@
     "zod": "^3.24.1"
   },
   "devDependencies": {
+    "@vitest/coverage-v8": "^5.1.2",
     "drizzle-kit": "^0.30.1",
     "typescript": "^5.7.3",
+    "vitest": "^5.1.2",
     "wrangler": "^4.172.1"
   }
 }
