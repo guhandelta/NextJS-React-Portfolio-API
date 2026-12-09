@@ -11,6 +11,8 @@ const createBlogSchema = z.object({
   title: z.string().trim().min(1).max(128),
   subTitle: z.string().trim().min(1).max(128),
   content: z.string().trim().min(1),
+  tags: z.array(z.string().trim().min(1).max(32)).max(10).default([]),
+  relatedVideoIds: z.array(z.string().trim().min(5).max(32)).max(10).default([]),
   status: z.enum(['draft', 'published', 'deleted']).optional(),
 });
 
@@ -45,20 +47,26 @@ function isUniqueConstraintError(err: unknown): boolean {
 export const blogsRoute = new Hono<AppEnv>()
   .get('/', async (c) => {
     const db = c.get('db');
+    const tagFilter = c.req.query('tag')?.trim().toLowerCase();
+
     const rows = await db
       .select()
       .from(blogs)
       .where(eq(blogs.status, 'published'))
       .orderBy(desc(blogs.createdAt));
 
-    const uniqueUserIds = [...new Set(rows.map((b) => b.userId))];
+    const filtered = tagFilter
+      ? rows.filter((b) => b.tags.some((t) => t.toLowerCase() === tagFilter))
+      : rows;
+
+    const uniqueUserIds = [...new Set(filtered.map((b) => b.userId))];
     const authorEntries = await Promise.all(
       uniqueUserIds.map(async (uid) => [uid, await getAuth0User(c.env, uid)] as const)
     );
     const authorMap = Object.fromEntries(authorEntries);
 
     return c.json(
-      rows.map((blog) => ({
+      filtered.map((blog) => ({
         blog,
         author: authorMap[blog.userId],
       }))
@@ -135,6 +143,8 @@ export const blogsRoute = new Hono<AppEnv>()
             title: body.title,
             subTitle: body.subTitle,
             content: body.content,
+            tags: body.tags,
+            relatedVideoIds: body.relatedVideoIds,
             status: body.status ?? 'draft',
             userId: user.sub,
             createdAt: now,

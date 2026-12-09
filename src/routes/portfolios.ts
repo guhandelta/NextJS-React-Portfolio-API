@@ -13,6 +13,10 @@ const createPortfolioSchema = z.object({
   location: z.string().trim().min(1),
   jobTitle: z.string().trim().min(1),
   description: z.string().trim().min(1),
+  summary: z.string().trim().max(280).nullable().optional(),
+  highlights: z.array(z.string().trim().min(1).max(300)).max(15).default([]),
+  techStack: z.array(z.string().trim().min(1).max(40)).max(25).default([]),
+  relatedVideoIds: z.array(z.string().trim().min(5).max(32)).max(10).default([]),
   startDate: z.string().trim().min(1),
   endDate: z.string().trim().nullable().optional(),
 });
@@ -26,11 +30,22 @@ const updatePortfolioSchema = createPortfolioSchema
 export const portfoliosRoute = new Hono<AppEnv>()
   .get('/', async (c) => {
     const db = c.get('db');
+    const techFilter = c.req.query('tech')?.trim().toLowerCase();
+
     const rows = await db
       .select()
       .from(portfolios)
       .orderBy(desc(portfolios.startDate), desc(portfolios.createdAt));
-    return c.json(rows);
+
+    if (!techFilter) {
+      return c.json(rows);
+    }
+
+    return c.json(
+      rows.filter((row) =>
+        row.techStack.some((t) => t.toLowerCase() === techFilter)
+      )
+    );
   })
   .get('/:id', async (c) => {
     const db = c.get('db');
@@ -61,6 +76,7 @@ export const portfoliosRoute = new Hono<AppEnv>()
         .values({
           id: crypto.randomUUID(),
           ...body,
+          summary: body.summary ?? null,
           endDate: body.endDate ?? null,
           userId: user.sub,
           createdAt: new Date().toISOString(),
