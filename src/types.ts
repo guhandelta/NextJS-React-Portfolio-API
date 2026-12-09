@@ -5,7 +5,6 @@ export interface EnvBindings extends CloudflareBindings {
   AUTH0_TOKEN_URL?: string;
   AUTH0_CLIENT_ID?: string;
   AUTH0_CLIENT_SECRET?: string;
-  YOUTUBE_CHANNEL_ID?: string;
   YOUTUBE_API_KEY?: string;
 }
 
