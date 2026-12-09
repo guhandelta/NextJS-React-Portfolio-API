@@ -1,0 +1,201 @@
+import { Hono } from 'hono';
+import type { AppEnv, EnvBindings } from '../types';
+
+export type VideoTrack = 'ui' | 'python' | 'fullstack' | 'general';
+
+export interface YouTubeVideo {
+  videoId: string;
+  title: string;
+  url: string;
+  thumbnail: string;
+  publishedAt: string;
+  description: string;
+  views: number | null;
+  tags: VideoTrack[];
+}
+
+const CHANNEL_ID_TTL_SECONDS = 86_400; // 24h
+const VIDEOS_TTL_SECONDS = 3_600; // 1h
+
+function decodeXmlEntities(str: string): string {
+  return str
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&#x27;/g, "'")
+    .trim();
+}
+
+function classifyVideo(title: string, description: string): VideoTrack[] {
+  const haystack = `${title} ${description}`.toLowerCase();
+  const isUI = /\b(ui|ux|react|next\.?js|css|tailwind|typescript|javascript|frontend|front-end|component|design system|animation|d3|html|browser|dom)\b/.test(
+    haystack
+  );
+  const isPython = /\b(python|fastapi|flask|django|pydantic|pytest|pandas|numpy|uv|pip|async python|ml|ai)\b/.test(
+    haystack
+  );
+
+  const tags: VideoTrack[] = [];
+  if (isUI) tags.push('ui');
+  if (isPython) tags.push('python');
+  if (isUI && isPython) tags.push('fullstack');
+  if (tags.length === 0) tags.push('general');
+  return tags;
+}
+
+function parseYouTubeRss(xml: string): YouTubeVideo[] {
+  const entries = xml.match(/<entry>[\s\S]*?<\/entry>/g) ?? [];
+  const videos: YouTubeVideo[] = [];
+
+  for (const entry of entries) {
+    const videoId = entry.match(/<yt:videoId>([^<]+)<\/yt:videoId>/)?.[1]?.trim();
+    const rawTitle = entry.match(/<title>([\s\S]*?)<\/title>/)?.[1];
+    const publishedAt = entry.match(/<published>([^<]+)<\/published>/)?.[1]?.trim() ?? '';
+    const rawDesc = entry.match(/<media:description>([\s\S]*?)<\/media:description>/)?.[1] ?? '';
+    const viewsRaw = entry.match(/<media:statistics[^>]*views="(\d+)"/)?.[1];
+
+    if (!videoId || !rawTitle) continue;
+
+    const title = decodeXmlEntities(rawTitle);
+    const description = decodeXmlEntities(rawDesc);
+    const views = viewsRaw ? Number.parseInt(viewsRaw, 10) : null;
+
+    videos.push({
+      videoId,
+      title,
+      url: `https://www.youtube.com/watch?v=${videoId}`,
+      thumbnail: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+      publishedAt,
+      description,
+      views: Number.isNaN(views) ? null : views,
+      tags: classifyVideo(title, description),
+    });
+  }
+
+  return videos;
+}
+
+async function resolveChannelId(env: EnvBindings): Promise<string | null> {
+  if (env.YOUTUBE_CHANNEL_ID?.trim()) {
+    return env.YOUTUBE_CHANNEL_ID.trim();
+  }
+
+  const handle = (env.YOUTUBE_CHANNEL_HANDLE || '@guhandelta').trim();
+  const cacheKey = `youtube:channel_id:${handle}`;
+
+  const cached = await env.CACHE.get(cacheKey);
+  if (cached) return cached;
+
+  try {
+    const res = await fetch(`https://www.youtube.com/${handle}`, {
+      headers: {
+        'user-agent': 'Mozilla/5.0 (compatible; PortfolioAPI/2.0)',
+        'accept-language': 'en-US,en;q=0.9',
+      },
+      signal: AbortSignal.timeout(5000),
+    });
+
+    if (!res.ok) return null;
+    const html = await res.text();
+
+    const channelId =
+      html.match(/"channelId":"(UC[\w-]+)"/)?.[1] ??
+      html.match(/"externalId":"(UC[\w-]+)"/)?.[1] ??
+      html.match(/<meta itemprop="identifier" content="(UC[\w-]+)"/)?.[1] ??
+      null;
+
+    if (channelId) {
+      await env.CACHE.put(cacheKey, channelId, { expirationTtl: CHANNEL_ID_TTL_SECONDS });
+    }
+    return channelId;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchChannelVideos(
+  env: EnvBindings
+): Promise<{ videos: YouTubeVideo[]; channelId: string | null; cached: boolean }> {
+  const channelId = await resolveChannelId(env);
+  if (!channelId) {
+    return { videos: [], channelId: null, cached: false };
+  }
+
+  const cacheKey = `youtube:videos:${channelId}`;
+  const cachedJson = await env.CACHE.get(cacheKey);
+  if (cachedJson) {
+    try {
+      const parsed = JSON.parse(cachedJson) as YouTubeVideo[];
+      return { videos: parsed, channelId, cached: true };
+    } catch {
+      // Ignore corrupt cache and refetch
+    }
+  }
+
+  try {
+    const rssUrl = `https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(channelId)}`;
+    const res = await fetch(rssUrl, {
+      headers: { 'user-agent': 'PortfolioAPI/2.0' },
+      signal: AbortSignal.timeout(5000),
+    });
+
+    if (!res.ok) {
+      return { videos: [], channelId, cached: false };
+    }
+
+    const xml = await res.text();
+    const videos = parseYouTubeRss(xml);
+
+    if (videos.length > 0) {
+      await env.CACHE.put(cacheKey, JSON.stringify(videos), {
+        expirationTtl: VIDEOS_TTL_SECONDS,
+      });
+    }
+
+    return { videos, channelId, cached: false };
+  } catch {
+    return { videos: [], channelId, cached: false };
+  }
+}
+
+export const videosRoute = new Hono<AppEnv>()
+  .get('/', async (c) => {
+    const tagParam = c.req.query('tag')?.toLowerCase() as VideoTrack | undefined;
+    const limitParam = c.req.query('limit');
+    const limit = limitParam
+      ? Math.min(Math.max(Number.parseInt(limitParam, 10) || 15, 1), 15)
+      : 15;
+
+    const handle = c.env.YOUTUBE_CHANNEL_HANDLE || '@guhandelta';
+    const { videos, channelId, cached } = await fetchChannelVideos(c.env);
+
+    const filtered = tagParam
+      ? videos.filter((v) => v.tags.includes(tagParam))
+      : videos;
+
+    return c.json({
+      channel: {
+        handle,
+        channelId,
+        url: `https://www.youtube.com/${handle}`,
+      },
+      cached,
+      count: Math.min(filtered.length, limit),
+      videos: filtered.slice(0, limit),
+    });
+  })
+  .get('/featured', async (c) => {
+    const handle = c.env.YOUTUBE_CHANNEL_HANDLE || '@guhandelta';
+    const { videos, channelId, cached } = await fetchChannelVideos(c.env);
+
+    return c.json({
+      channel: {
+        handle,
+        channelId,
+        url: `https://www.youtube.com/${handle}`,
+      },
+      cached,
+      videos: videos.slice(0, 3),
+    });
+  });
