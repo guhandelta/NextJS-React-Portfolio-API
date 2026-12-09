@@ -26,11 +26,16 @@
       "id": "00000000000000000000000000000000"
     }
   ],
+  "ai": {
+    "binding": "AI",
+    "remote": true
+  },
   "vars": {
     "AUTH0_DOMAIN": "https://guhaprasaanth.auth0.com",
     "AUTH0_AUDIENCE": "https://guhaprasaanth.auth0.com/api/v2/",
     "AUTH0_NAMESPACE": "https://guhaprasaanth.com",
     "YOUTUBE_CHANNEL_HANDLE": "@guhandelta",
-    "YOUTUBE_CHANNEL_ID": "UC59rNuAbYgOS-IWkQz3tw1g"
+    "YOUTUBE_CHANNEL_ID": "UC59rNuAbYgOS-IWkQz3tw1g",
+    "AI_MODEL": "@cf/meta/llama-3.1-8b-instruct-fast"
   }
 }
