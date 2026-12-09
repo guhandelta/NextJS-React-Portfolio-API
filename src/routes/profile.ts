@@ -25,17 +25,18 @@ const socialSchema = z.object({
   handle: z.string().trim().max(60).optional(),
 });
 
-const updateProfileSchema = z
-  .object({
-    name: z.string().trim().min(1).max(100),
-    headline: z.string().trim().min(1).max(160),
-    subheadline: z.string().trim().min(1).max(280),
-    bio: z.string().trim().min(1).max(2000),
-    tracks: z.array(trackSchema).max(6),
-    nowItems: z.array(nowItemSchema).max(10),
-    socials: z.array(socialSchema).max(10),
-    openTo: z.string().trim().max(280).nullable(),
-  })
+const fullProfileSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  headline: z.string().trim().min(1).max(160),
+  subheadline: z.string().trim().min(1).max(280),
+  bio: z.string().trim().min(1).max(2000),
+  tracks: z.array(trackSchema).max(6).default([]),
+  nowItems: z.array(nowItemSchema).max(10).default([]),
+  socials: z.array(socialSchema).max(10).default([]),
+  openTo: z.string().trim().max(280).nullable().optional(),
+});
+
+const updateProfileSchema = fullProfileSchema
   .partial()
   .refine((data) => Object.keys(data).length > 0, {
     message: 'At least one field must be provided to update',
@@ -74,6 +75,37 @@ export const profileRoute = new Hono<AppEnv>()
 
     return c.json(profile);
   })
+  .put(
+    '/',
+    checkJWT,
+    checkRole('admin'),
+    zValidator('json', fullProfileSchema),
+    async (c) => {
+      const db = c.get('db');
+      const body = c.req.valid('json');
+      const now = new Date().toISOString();
+
+      const [upserted] = await db
+        .insert(siteProfile)
+        .values({
+          id: 'default',
+          ...body,
+          openTo: body.openTo ?? null,
+          updatedAt: now,
+        })
+        .onConflictDoUpdate({
+          target: siteProfile.id,
+          set: {
+            ...body,
+            openTo: body.openTo ?? null,
+            updatedAt: now,
+          },
+        })
+        .returning();
+
+      return c.json(upserted);
+    }
+  )
   .patch(
     '/',
     checkJWT,

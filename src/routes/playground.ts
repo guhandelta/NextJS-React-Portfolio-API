@@ -55,6 +55,7 @@ export const playgroundRoute = new Hono<AppEnv>()
     const filtered = rows.filter((row) => {
       if (category && row.category !== category) return false;
       if (featuredParam === 'true' && !row.featured) return false;
+      if (featuredParam === 'false' && row.featured) return false;
       return true;
     });
 
