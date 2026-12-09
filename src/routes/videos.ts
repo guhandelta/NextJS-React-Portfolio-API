@@ -23,7 +23,15 @@ function decodeXmlEntities(str: string): string {
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
-    .replace(/&#39;|&#x27;/g, "'")
+    .replace(/&apos;|&#39;|&#x27;/g, "'")
+    .replace(/&#(\d+);/g, (_, dec: string) => {
+      const code = Number.parseInt(dec, 10);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+    })
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex: string) => {
+      const code = Number.parseInt(hex, 16);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+    })
     .trim();
 }
 
@@ -76,6 +84,42 @@ function parseYouTubeRss(xml: string): YouTubeVideo[] {
   return videos;
 }
 
+async function safeKvGet(kv: KVNamespace, key: string): Promise<string | null> {
+  try {
+    return await kv.get(key);
+  } catch (err) {
+    console.warn(
+      JSON.stringify({
+        level: 'warn',
+        msg: 'KV get failed',
+        key,
+        error: err instanceof Error ? err.message : String(err),
+      })
+    );
+    return null;
+  }
+}
+
+async function safeKvPut(
+  kv: KVNamespace,
+  key: string,
+  value: string,
+  ttlSeconds: number
+): Promise<void> {
+  try {
+    await kv.put(key, value, { expirationTtl: ttlSeconds });
+  } catch (err) {
+    console.warn(
+      JSON.stringify({
+        level: 'warn',
+        msg: 'KV put failed (continuing without cache write)',
+        key,
+        error: err instanceof Error ? err.message : String(err),
+      })
+    );
+  }
+}
+
 async function resolveChannelId(env: EnvBindings): Promise<string | null> {
   if (env.YOUTUBE_CHANNEL_ID?.trim()) {
     return env.YOUTUBE_CHANNEL_ID.trim();
@@ -84,7 +128,7 @@ async function resolveChannelId(env: EnvBindings): Promise<string | null> {
   const handle = (env.YOUTUBE_CHANNEL_HANDLE || '@guhandelta').trim();
   const cacheKey = `youtube:channel_id:${handle}`;
 
-  const cached = await env.CACHE.get(cacheKey);
+  const cached = await safeKvGet(env.CACHE, cacheKey);
   if (cached) return cached;
 
   try {
@@ -106,7 +150,7 @@ async function resolveChannelId(env: EnvBindings): Promise<string | null> {
       null;
 
     if (channelId) {
-      await env.CACHE.put(cacheKey, channelId, { expirationTtl: CHANNEL_ID_TTL_SECONDS });
+      await safeKvPut(env.CACHE, cacheKey, channelId, CHANNEL_ID_TTL_SECONDS);
     }
     return channelId;
   } catch {
@@ -123,7 +167,7 @@ async function fetchChannelVideos(
   }
 
   const cacheKey = `youtube:videos:${channelId}`;
-  const cachedJson = await env.CACHE.get(cacheKey);
+  const cachedJson = await safeKvGet(env.CACHE, cacheKey);
   if (cachedJson) {
     try {
       const parsed = JSON.parse(cachedJson) as YouTubeVideo[];
@@ -148,9 +192,7 @@ async function fetchChannelVideos(
     const videos = parseYouTubeRss(xml);
 
     if (videos.length > 0) {
-      await env.CACHE.put(cacheKey, JSON.stringify(videos), {
-        expirationTtl: VIDEOS_TTL_SECONDS,
-      });
+      await safeKvPut(env.CACHE, cacheKey, JSON.stringify(videos), VIDEOS_TTL_SECONDS);
     }
 
     return { videos, channelId, cached: false };
@@ -163,9 +205,10 @@ export const videosRoute = new Hono<AppEnv>()
   .get('/', async (c) => {
     const tagParam = c.req.query('tag')?.toLowerCase() as VideoTrack | undefined;
     const limitParam = c.req.query('limit');
-    const limit = limitParam
-      ? Math.min(Math.max(Number.parseInt(limitParam, 10) || 15, 1), 15)
-      : 15;
+    const parsedLimit = limitParam ? Number.parseInt(limitParam, 10) : 15;
+    const limit = Number.isNaN(parsedLimit)
+      ? 15
+      : Math.min(Math.max(parsedLimit, 1), 15);
 
     const handle = c.env.YOUTUBE_CHANNEL_HANDLE || '@guhandelta';
     const { videos, channelId, cached } = await fetchChannelVideos(c.env);
