@@ -14,6 +14,8 @@ import type { AppEnv } from './types';
 const app = new Hono<AppEnv>();
 
 app.use('*', logger());
+
+// Expose rate-limit headers so cross-origin Next.js clients can read Retry-After on 429s
 app.use(
   '/api/*',
   cors({
@@ -22,6 +24,7 @@ app.use(
   })
 );
 
+// Attach a per-request Drizzle instance bound to the Worker's D1 binding
 app.use('/api/*', async (c, next) => {
   c.set('db', createDb(c.env.DB));
   await next();
@@ -81,5 +84,6 @@ app.onError((err, c) => {
   return c.json({ error: 'Internal server error' }, 500);
 });
 
+// Exported for end-to-end typed RPC via `hono/client` in the Next.js frontend
 export type AppType = typeof routes;
 export default app;

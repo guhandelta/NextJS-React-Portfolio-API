@@ -35,6 +35,7 @@ function decodeXmlEntities(str: string): string {
     .trim();
 }
 
+/** Auto-tags YouTube uploads into UI, Python, Fullstack, or General tracks from title + description. */
 function classifyVideo(title: string, description: string): VideoTrack[] {
   const haystack = `${title} ${description}`.toLowerCase();
   const isUI = /\b(ui|ux|react|next\.?js|css|tailwind|typescript|javascript|frontend|front-end|component|design system|animation|d3|html|browser|dom)\b/.test(
@@ -120,6 +121,7 @@ async function safeKvPut(
   }
 }
 
+// Prefer immutable YOUTUBE_CHANNEL_ID from wrangler.jsonc to avoid HTML scraping & EU consent walls
 async function resolveChannelId(env: EnvBindings): Promise<string | null> {
   if (env.YOUTUBE_CHANNEL_ID?.trim()) {
     return env.YOUTUBE_CHANNEL_ID.trim();
@@ -158,6 +160,7 @@ async function resolveChannelId(env: EnvBindings): Promise<string | null> {
   }
 }
 
+/** Fetches latest channel videos via YouTube's zero-quota RSS feed with 1h Cloudflare KV caching. */
 export async function fetchChannelVideos(
   env: EnvBindings
 ): Promise<{ videos: YouTubeVideo[]; channelId: string | null; cached: boolean }> {

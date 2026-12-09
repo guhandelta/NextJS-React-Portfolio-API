@@ -2,6 +2,10 @@ import type { MiddlewareHandler } from 'hono';
 import { createLocalJWKSet, jwtVerify, type JSONWebKeySet } from 'jose';
 import type { AppEnv, EnvBindings } from '../types';
 
+/**
+ * Fetch Auth0 JWKS per request using Cloudflare's edge cache instead of jose's
+ * module-scoped `createRemoteJWKSet`, avoiding Workers cross-request I/O errors.
+ */
 async function fetchJWKS(domain: string): Promise<JSONWebKeySet> {
   const normalized = domain.replace(/\/+$/, '');
   const res = await fetch(`${normalized}/.well-known/jwks.json`, {
@@ -18,6 +22,7 @@ async function fetchJWKS(domain: string): Promise<JSONWebKeySet> {
   return (await res.json()) as JSONWebKeySet;
 }
 
+/** Verifies an Auth0 RS256 Bearer JWT and extracts namespaced roles into `c.get('user')`. */
 export const checkJWT: MiddlewareHandler<AppEnv> = async (c, next) => {
   const authHeader = c.req.header('Authorization');
   const match = authHeader?.match(/^Bearer\s+(\S+)$/);
@@ -70,6 +75,7 @@ export const checkJWT: MiddlewareHandler<AppEnv> = async (c, next) => {
   }
 };
 
+/** Authorizes requests whose verified JWT contains the required Auth0 role. */
 export function checkRole(role: string): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     const user = c.get('user');
@@ -86,6 +92,7 @@ export interface AuthorProfile {
   picture: string;
 }
 
+// Isolate-scoped plain-JSON caches (no I/O handles) to avoid hitting Auth0 on every blog read
 const MAX_AUTHOR_CACHE_SIZE = 100;
 let cachedMgmtToken: { token: string; expiresAt: number } | null = null;
 const authorCache = new Map<string, { profile: AuthorProfile; expiresAt: number }>();
@@ -125,6 +132,10 @@ async function getManagementToken(env: EnvBindings): Promise<string | null> {
   return cachedMgmtToken.token;
 }
 
+/**
+ * Resolves a blog author's public profile from Auth0 Management API (cached 5m per isolate).
+ * Gracefully falls back when M2M credentials are absent in local dev or if Auth0 is unreachable.
+ */
 export async function getAuth0User(
   env: EnvBindings,
   userId: string

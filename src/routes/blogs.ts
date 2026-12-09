@@ -31,6 +31,7 @@ const updateBlogSchema = createBlogSchema
     message: 'At least one field must be provided to update',
   });
 
+// Fallback to 'post' when a title contains only punctuation/symbols
 function makeBaseSlug(title: string): string {
   const base = slugify(title, { replacement: '-', lower: true, strict: true });
   return base || 'post';
@@ -88,6 +89,7 @@ export const blogsRoute = new Hono<AppEnv>()
 
     return c.json(rows);
   })
+  // Public slug & ID lookups strictly filter to published posts so drafts/deleted posts never leak
   .get('/s/:slug', async (c) => {
     const db = c.get('db');
     const slug = c.req.param('slug');
@@ -181,6 +183,7 @@ export const blogsRoute = new Hono<AppEnv>()
         return c.json({ error: 'Blog not found' }, 404);
       }
 
+      // Auto-generate a unique slug the first time a draft transitions to published
       let nextSlug = body.slug ?? existing.slug;
       if (body.status === 'published' && !nextSlug) {
         const candidate = makeBaseSlug(body.title ?? existing.title);

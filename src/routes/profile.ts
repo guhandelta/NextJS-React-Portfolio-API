@@ -75,6 +75,7 @@ export const profileRoute = new Hono<AppEnv>()
 
     return c.json(profile);
   })
+  // Upsert allows initializing the singleton profile on a fresh D1 database without manual seeding
   .put(
     '/',
     checkJWT,

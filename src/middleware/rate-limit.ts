@@ -17,6 +17,10 @@ function getClientIp(req: Request): string {
   return 'local';
 }
 
+/**
+ * Fixed-window per-IP rate limiter backed by Cloudflare KV.
+ * Fails open on KV errors so transient cache outages never take down the API.
+ */
 export function rateLimit(options: RateLimitOptions): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     const ip = getClientIp(c.req.raw);
@@ -38,6 +42,7 @@ export function rateLimit(options: RateLimitOptions): MiddlewareHandler<AppEnv> 
         );
       }
 
+      // Cloudflare KV requires expirationTtl >= 60 seconds
       await c.env.CACHE.put(key, String(count + 1), {
         expirationTtl: Math.max(options.windowSeconds, 60),
       });

@@ -41,6 +41,7 @@ function isUniqueConstraintError(err: unknown): boolean {
   );
 }
 
+// Public reads use `/playground/:slug`; admin mutations use `/playground/:id`
 export const playgroundRoute = new Hono<AppEnv>()
   .get('/', async (c) => {
     const db = c.get('db');

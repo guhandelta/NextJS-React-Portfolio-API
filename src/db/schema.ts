@@ -19,6 +19,7 @@ export interface SocialLink {
   handle?: string;
 }
 
+/** Work experience and project entries powering the portfolio timeline. */
 export const portfolios = sqliteTable('portfolios', {
   id: text('id').primaryKey(),
   title: text('title').notNull(),
@@ -37,6 +38,7 @@ export const portfolios = sqliteTable('portfolios', {
   createdAt: text('created_at').notNull(),
 });
 
+/** Blog posts; nullable unique `slug` mirrors MongoDB's sparse unique index for unpublished drafts. */
 export const blogs = sqliteTable('blogs', {
   id: text('id').primaryKey(),
   slug: text('slug').unique(),
@@ -53,6 +55,7 @@ export const blogs = sqliteTable('blogs', {
   updatedAt: text('updated_at').notNull(),
 });
 
+/** Singleton (`id = 'default'`) profile powering the About Me hero, tracks, and `/now` section. */
 export const siteProfile = sqliteTable('site_profile', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
@@ -66,6 +69,7 @@ export const siteProfile = sqliteTable('site_profile', {
   updatedAt: text('updated_at').notNull(),
 });
 
+/** Interactive UI & Python playground showcases replacing the legacy static image gallery. */
 export const playgroundDemos = sqliteTable('playground_demos', {
   id: text('id').primaryKey(),
   slug: text('slug').notNull().unique(),

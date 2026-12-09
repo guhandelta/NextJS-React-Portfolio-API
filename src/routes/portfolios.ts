@@ -21,6 +21,7 @@ const createPortfolioSchema = z.object({
   endDate: z.string().trim().nullable().optional(),
 });
 
+// Reject empty PATCH payloads so Drizzle never throws "No values to set"
 const updatePortfolioSchema = createPortfolioSchema
   .partial()
   .refine((data) => Object.keys(data).length > 0, {

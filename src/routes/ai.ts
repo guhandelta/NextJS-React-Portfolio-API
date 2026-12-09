@@ -53,6 +53,7 @@ function extractAiText(result: unknown): string {
   return '';
 }
 
+/** Extracts and Zod-validates the first JSON object from an LLM response (stripping code fences). */
 function parseJsonFromLlm<T>(raw: string, schema: z.ZodSchema<T>): T | null {
   const cleaned = raw
     .trim()
@@ -112,6 +113,7 @@ export const aiRoute = new Hono<AppEnv>()
             max_tokens: 450,
           });
 
+          // Use `c.body` (not `new Response`) so Hono preserves CORS and X-RateLimit-* headers
           return c.body(aiStream as ReadableStream, 200, {
             'content-type': 'text/event-stream; charset=utf-8',
             'cache-control': 'no-cache',
@@ -151,6 +153,7 @@ export const aiRoute = new Hono<AppEnv>()
       const model = (c.env.AI_MODEL || DEFAULT_AI_MODEL) as keyof AiModels;
       const context = await buildPortfolioContext(db, c.env);
 
+      // Word-boundary matching prevents false positives like "SSE" matching inside "assembly"
       const deterministicOverlap = context.allTechStack.filter((tech) => {
         const escaped = tech.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         return new RegExp(`(?<![a-z0-9])${escaped}(?![a-z0-9])`, 'i').test(jobDescription);
@@ -235,6 +238,7 @@ export const aiRoute = new Hono<AppEnv>()
         return c.json({ error: 'Blog not found' }, 404);
       }
 
+      // Keying by `updatedAt` automatically invalidates the 7-day KV cache whenever the post is edited
       const cacheKey = `ai:tldr:${blog.slug}:${blog.updatedAt}`;
       try {
         const cachedRaw = await c.env.CACHE.get(cacheKey);

@@ -17,6 +17,10 @@ export interface GroundedPortfolioContext {
   allTechStack: string[];
 }
 
+/**
+ * Aggregates live D1 records (profile, portfolios, published blogs, playground demos)
+ * and KV-cached @guhandelta YouTube videos into a bounded grounding prompt and citation list.
+ */
 export async function buildPortfolioContext(
   db: DrizzleD1Database<typeof schema>,
   env: EnvBindings
@@ -123,6 +127,7 @@ export async function buildPortfolioContext(
   }
 
   return {
+    // Cap prompt context so future portfolio growth never overflows the LLM context window
     promptContext: sections.join('\n\n').slice(0, 12_000),
     citations,
     allTechStack: [...techSet],
