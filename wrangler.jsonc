@@ -20,9 +20,16 @@
       "migrations_dir": "drizzle"
     }
   ],
+  "kv_namespaces": [
+    {
+      "binding": "CACHE",
+      "id": "00000000000000000000000000000000"
+    }
+  ],
   "vars": {
     "AUTH0_DOMAIN": "https://guhaprasaanth.auth0.com",
     "AUTH0_AUDIENCE": "https://guhaprasaanth.auth0.com/api/v2/",
-    "AUTH0_NAMESPACE": "https://guhaprasaanth.com"
+    "AUTH0_NAMESPACE": "https://guhaprasaanth.com",
+    "YOUTUBE_CHANNEL_HANDLE": "@guhandelta"
   }
 }
