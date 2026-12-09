@@ -19,8 +19,8 @@ describe('App core routes & error handling', () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as { name: string; version: string; endpoints: string[] };
     expect(body.name).toBe('portfolio-api');
-    expect(body.version).toBe('2.1.0');
-    expect(body.endpoints).toContain('/api/v1/videos');
+    expect(body.version).toBe('2.2.0');
+    expect(body.endpoints).toContain('/api/v1/ai/ask');
   });
 
   it('GET /health returns ok status and ISO timestamp', async () => {

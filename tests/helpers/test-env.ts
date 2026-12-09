@@ -46,7 +46,10 @@ function loadMigrationStatements(): string[] {
 export async function createTestContext(
   envOverrides: Partial<EnvBindings> = {}
 ): Promise<TestContext> {
-  const proxy = await getPlatformProxy<EnvBindings>({ persist: false });
+  const proxy = await getPlatformProxy<EnvBindings>({
+    persist: false,
+    remoteBindings: false,
+  });
   const db = proxy.env.DB;
   const cache = proxy.env.CACHE;
 
@@ -92,11 +95,13 @@ export async function createTestContext(
   const env: EnvBindings = {
     DB: db,
     CACHE: cache,
+    AI: proxy.env.AI,
     AUTH0_DOMAIN: TEST_DOMAIN,
     AUTH0_AUDIENCE: TEST_AUDIENCE,
     AUTH0_NAMESPACE: TEST_NAMESPACE,
     YOUTUBE_CHANNEL_HANDLE: '@guhandelta',
     YOUTUBE_CHANNEL_ID: 'UC59rNuAbYgOS-IWkQz3tw1g',
+    AI_MODEL: '@cf/meta/llama-3.1-8b-instruct-fast',
     ...envOverrides,
   };
 
