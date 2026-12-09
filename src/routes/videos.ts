@@ -158,7 +158,7 @@ async function resolveChannelId(env: EnvBindings): Promise<string | null> {
   }
 }
 
-async function fetchChannelVideos(
+export async function fetchChannelVideos(
   env: EnvBindings
 ): Promise<{ videos: YouTubeVideo[]; channelId: string | null; cached: boolean }> {
   const channelId = await resolveChannelId(env);
