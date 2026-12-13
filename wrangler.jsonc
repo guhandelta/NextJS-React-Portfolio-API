@@ -1,41 +1,44 @@
 {
-  "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "portfolio-api",
-  "main": "src/index.ts",
-  "compatibility_date": "2026-12-08",
-  "compatibility_flags": ["nodejs_compat"],
-  "observability": {
-    "enabled": true,
-    "head_sampling_rate": 1,
-    "traces": {
-      "enabled": true,
-      "head_sampling_rate": 1
-    }
-  },
-  "d1_databases": [
-    {
-      "binding": "DB",
-      "database_name": "portfolio-db",
-      "database_id": "00000000-0000-0000-0000-000000000000",
-      "migrations_dir": "drizzle"
-    }
-  ],
-  "kv_namespaces": [
-    {
-      "binding": "CACHE",
-      "id": "00000000000000000000000000000000"
-    }
-  ],
-  "ai": {
-    "binding": "AI",
-    "remote": true
-  },
-  "vars": {
-    "AUTH0_DOMAIN": "https://guhaprasaanth.auth0.com",
-    "AUTH0_AUDIENCE": "https://guhaprasaanth.auth0.com/api/v2/",
-    "AUTH0_NAMESPACE": "https://guhaprasaanth.com",
-    "YOUTUBE_CHANNEL_HANDLE": "@guhandelta",
-    "YOUTUBE_CHANNEL_ID": "UC59rNuAbYgOS-IWkQz3tw1g",
-    "AI_MODEL": "@cf/meta/llama-3.1-8b-instruct-fast"
-  }
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "portfolio-api",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-12-08",
+	"compatibility_flags": [
+		"nodejs_compat"
+	],
+	"observability": {
+		"enabled": true,
+		"head_sampling_rate": 1,
+		"traces": {
+			"enabled": true,
+			"head_sampling_rate": 1
+		}
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "portfolio-db",
+			"database_id": "b5b629c2-512c-472b-b85a-64f2a81da1bc",
+			"migrations_dir": "drizzle"
+		}
+	],
+	"kv_namespaces": [
+		{
+			"binding": "CACHE",
+			"id": "958b8590f5ac4da99c5b7ff00cf607d8",
+			"remote": true
+		}
+	],
+	"ai": {
+		"binding": "AI",
+		"remote": true
+	},
+	"vars": {
+		"AUTH0_DOMAIN": "https://guhaprasaanth.auth0.com",
+		"AUTH0_AUDIENCE": "https://guhaprasaanth.auth0.com/api/v2/",
+		"AUTH0_NAMESPACE": "https://guhaprasaanth.com",
+		"YOUTUBE_CHANNEL_HANDLE": "@guhandelta",
+		"YOUTUBE_CHANNEL_ID": "UC59rNuAbYgOS-IWkQz3tw1g",
+		"AI_MODEL": "@cf/meta/llama-3.1-8b-instruct-fast"
+	}
 }
