@@ -309,4 +309,222 @@ describe('Blogs API integration (/api/v1/blogs)', () => {
     expect(rPatch500.status).toBe(500);
     expect(errSpy).toHaveBeenCalled();
   });
+
+  it('supports public reading, authenticated commenting (email/password & OAuth), and author/admin deletion', async () => {
+    const createRes = await app.fetch(
+      new Request('http://localhost/api/v1/blogs', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({
+          title: 'Commenting Guide',
+          subTitle: 'Let readers discuss',
+          content: '<p>Hello readers</p>',
+          status: 'published',
+        }),
+      }),
+      ctx.env
+    );
+    const createdBlog = (await createRes.json()) as { id: string; slug: string };
+
+    // 404 for comments on unknown slug (GET)
+    expect(
+      (await app.fetch(new Request('http://localhost/api/v1/blogs/s/no-such-slug/comments'), ctx.env)).status
+    ).toBe(404);
+
+    // Unauthenticated POST rejected with 401
+    expect(
+      (
+        await app.fetch(
+          new Request(`http://localhost/api/v1/blogs/s/${createdBlog.slug}/comments`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ content: 'Nice post!' }),
+          }),
+          ctx.env
+        )
+      ).status
+    ).toBe(401);
+
+    // Regular non-admin users (email/password & OAuth) can comment
+    const readerToken1 = await ctx.signToken({
+      sub: 'auth0|email-reader-1',
+      roles: [],
+      extraClaims: { name: 'Jane Reader', picture: 'https://cdn.example.com/jane.jpg' },
+    });
+    const readerToken2 = await ctx.signToken({
+      sub: 'google-oauth2|oauth-reader-2',
+      roles: [],
+      extraClaims: { nickname: 'alexdev' },
+    });
+    const emailOnlyToken = await ctx.signToken({
+      sub: 'auth0|email-only',
+      roles: [],
+      extraClaims: { email: 'sam@example.com' },
+    });
+    const minimalToken = await ctx.signToken({
+      sub: 'auth0|minimal',
+      roles: [],
+    });
+
+    // POST to nonexistent slug returns 404
+    expect(
+      (
+        await app.fetch(
+          new Request('http://localhost/api/v1/blogs/s/missing-slug/comments', {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              authorization: `Bearer ${readerToken1}`,
+              'cf-connecting-ip': '10.9.0.1',
+            },
+            body: JSON.stringify({ content: 'Should 404' }),
+          }),
+          ctx.env
+        )
+      ).status
+    ).toBe(404);
+
+    // 1. Reader with JWT name + valid picture
+    const c1Res = await app.fetch(
+      new Request(`http://localhost/api/v1/blogs/s/${createdBlog.slug}/comments`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${readerToken1}`,
+          'cf-connecting-ip': '10.9.0.2',
+        },
+        body: JSON.stringify({ content: 'Great breakdown!' }),
+      }),
+      ctx.env
+    );
+    expect(c1Res.status).toBe(201);
+    const c1 = (await c1Res.json()) as { id: string; authorName: string; authorPicture: string };
+    expect(c1.authorName).toBe('Jane Reader');
+    expect(c1.authorPicture).toBe('https://cdn.example.com/jane.jpg');
+
+    // 2. Reader with explicit body authorName + unsafe picture stripped
+    const c2Res = await app.fetch(
+      new Request(`http://localhost/api/v1/blogs/s/${createdBlog.slug}/comments`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${readerToken2}`,
+          'cf-connecting-ip': '10.9.0.3',
+        },
+        body: JSON.stringify({
+          content: 'Loved the examples!',
+          authorName: 'Alex OAuth',
+          authorPicture: 'javascript:alert(1)',
+        }),
+      }),
+      ctx.env
+    );
+    expect(c2Res.status).toBe(201);
+    const c2 = (await c2Res.json()) as { id: string; authorName: string; authorPicture: string };
+    expect(c2.authorName).toBe('Alex OAuth');
+    expect(c2.authorPicture).toBe('');
+
+    // 3. Nickname fallback, email prefix fallback, and default 'Reader' fallback
+    const cNick = await app.fetch(
+      new Request(`http://localhost/api/v1/blogs/s/${createdBlog.slug}/comments`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${readerToken2}`,
+          'cf-connecting-ip': '10.9.0.4',
+        },
+        body: JSON.stringify({ content: 'Nickname fallback test' }),
+      }),
+      ctx.env
+    );
+    expect(((await cNick.json()) as { authorName: string }).authorName).toBe('alexdev');
+
+    const cEmail = await app.fetch(
+      new Request(`http://localhost/api/v1/blogs/s/${createdBlog.slug}/comments`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${emailOnlyToken}`,
+          'cf-connecting-ip': '10.9.0.5',
+        },
+        body: JSON.stringify({ content: 'Email prefix fallback test' }),
+      }),
+      ctx.env
+    );
+    expect(((await cEmail.json()) as { authorName: string }).authorName).toBe('sam');
+
+    const cDefault = await app.fetch(
+      new Request(`http://localhost/api/v1/blogs/s/${createdBlog.slug}/comments`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${minimalToken}`,
+          'cf-connecting-ip': '10.9.0.6',
+        },
+        body: JSON.stringify({ content: 'Default reader fallback test' }),
+      }),
+      ctx.env
+    );
+    expect(((await cDefault.json()) as { authorName: string }).authorName).toBe('Reader');
+
+    // Public GET returns all 5 comments in chronological order
+    const listRes = await app.fetch(
+      new Request(`http://localhost/api/v1/blogs/s/${createdBlog.slug}/comments`),
+      ctx.env
+    );
+    expect(listRes.status).toBe(200);
+    expect(((await listRes.json()) as Array<{ id: string }>)).toHaveLength(5);
+
+    // DELETE: 404 on missing, 403 for other non-admin, 200 for owner & admin
+    expect(
+      (
+        await app.fetch(
+          new Request('http://localhost/api/v1/blogs/comments/does-not-exist', {
+            method: 'DELETE',
+            headers: { authorization: `Bearer ${readerToken1}` },
+          }),
+          ctx.env
+        )
+      ).status
+    ).toBe(404);
+
+    expect(
+      (
+        await app.fetch(
+          new Request(`http://localhost/api/v1/blogs/comments/${c1.id}`, {
+            method: 'DELETE',
+            headers: { authorization: `Bearer ${readerToken2}` },
+          }),
+          ctx.env
+        )
+      ).status
+    ).toBe(403);
+
+    expect(
+      (
+        await app.fetch(
+          new Request(`http://localhost/api/v1/blogs/comments/${c1.id}`, {
+            method: 'DELETE',
+            headers: { authorization: `Bearer ${readerToken1}` },
+          }),
+          ctx.env
+        )
+      ).status
+    ).toBe(200);
+
+    expect(
+      (
+        await app.fetch(
+          new Request(`http://localhost/api/v1/blogs/comments/${c2.id}`, {
+            method: 'DELETE',
+            headers: { authorization: `Bearer ${adminToken}` },
+          }),
+          ctx.env
+        )
+      ).status
+    ).toBe(200);
+  });
 });

@@ -57,6 +57,10 @@ describe('Portfolio API Live E2E (Cloudflare Workers)', () => {
       'Accessibility'
     );
 
+    const commentsRes = await fetch(`${API_BASE}/api/v1/blogs/s/accessibility-a11y-by-default/comments`);
+    expect(commentsRes.status).toBe(200);
+    expect(Array.isArray(await commentsRes.json())).toBe(true);
+
     const profileRes = await fetch(`${API_BASE}/api/v1/profile`);
     expect(profileRes.status).toBe(200);
     expect(((await profileRes.json()) as { name: string }).name).toBe('Guhaprasaanth Nandagopal');

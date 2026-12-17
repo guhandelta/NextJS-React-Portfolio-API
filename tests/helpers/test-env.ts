@@ -18,6 +18,7 @@ export interface TestContext {
     audience?: string;
     issuer?: string;
     expired?: boolean;
+    extraClaims?: Record<string, unknown>;
   }) => Promise<string>;
   resetDb: () => Promise<void>;
   dispose: () => Promise<void>;
@@ -66,7 +67,7 @@ export async function createTestContext(
   const jwks = { keys: [publicJwk] };
 
   const signToken: TestContext['signToken'] = async (opts = {}) => {
-    const claims: Record<string, unknown> = {};
+    const claims: Record<string, unknown> = { ...(opts.extraClaims ?? {}) };
     if (opts.roles !== undefined) {
       claims[`${TEST_NAMESPACE}/roles`] = opts.roles;
     } else {
@@ -106,6 +107,7 @@ export async function createTestContext(
   };
 
   const resetDb = async () => {
+    await db.prepare('DELETE FROM blog_comments').run();
     await db.prepare('DELETE FROM portfolios').run();
     await db.prepare('DELETE FROM blogs').run();
     await db.prepare('DELETE FROM site_profile').run();

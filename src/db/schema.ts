@@ -87,9 +87,22 @@ export const playgroundDemos = sqliteTable('playground_demos', {
   updatedAt: text('updated_at').notNull(),
 });
 
+/** Reader comments on published blog posts (any authenticated Auth0 user can post; author or admin can delete). */
+export const blogComments = sqliteTable('blog_comments', {
+  id: text('id').primaryKey(),
+  blogId: text('blog_id').notNull(),
+  userId: text('user_id').notNull(),
+  authorName: text('author_name').notNull(),
+  authorPicture: text('author_picture').notNull().default(''),
+  content: text('content').notNull(),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
 export type Portfolio = typeof portfolios.$inferSelect;
 export type NewPortfolio = typeof portfolios.$inferInsert;
 export type Blog = typeof blogs.$inferSelect;
 export type NewBlog = typeof blogs.$inferInsert;
+export type BlogComment = typeof blogComments.$inferSelect;
 export type SiteProfile = typeof siteProfile.$inferSelect;
 export type PlaygroundDemo = typeof playgroundDemos.$inferSelect;

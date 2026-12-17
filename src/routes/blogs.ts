@@ -1,10 +1,11 @@
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import slugify from 'slugify';
 import { z } from 'zod';
-import { blogs } from '../db/schema';
+import { blogComments, blogs } from '../db/schema';
 import { checkJWT, checkRole, getAuth0User } from '../middleware/auth';
+import { rateLimit } from '../middleware/rate-limit';
 import type { AppEnv } from '../types';
 
 const createBlogSchema = z.object({
@@ -43,6 +44,30 @@ export function isUniqueConstraintError(err: unknown): boolean {
     (err.message.includes('UNIQUE constraint failed') ||
       (err.cause instanceof Error && err.cause.message.includes('UNIQUE constraint failed')))
   );
+}
+
+const createCommentSchema = z.object({
+  content: z.string().trim().min(2).max(2000),
+  authorName: z.string().trim().min(1).max(80).optional(),
+  authorPicture: z.string().trim().max(500).optional(),
+});
+
+function sanitizeAvatarUrl(url?: string): string {
+  if (!url) return '';
+  return /^https?:\/\/\S+$/i.test(url) ? url : '';
+}
+
+function resolveCommentAuthorName(
+  bodyName: string | undefined,
+  user: Record<string, unknown>
+): string {
+  if (bodyName) return bodyName;
+  if (typeof user.name === 'string' && user.name.trim()) return user.name.trim();
+  if (typeof user.nickname === 'string' && user.nickname.trim()) return user.nickname.trim();
+  if (typeof user.email === 'string' && user.email.includes('@')) {
+    return user.email.split('@')[0];
+  }
+  return 'Reader';
 }
 
 export const blogsRoute = new Hono<AppEnv>()
@@ -90,6 +115,95 @@ export const blogsRoute = new Hono<AppEnv>()
     return c.json(rows);
   })
   // Public slug & ID lookups strictly filter to published posts so drafts/deleted posts never leak
+  .get('/s/:slug/comments', async (c) => {
+    const db = c.get('db');
+    const slug = c.req.param('slug');
+    const [blog] = await db
+      .select({ id: blogs.id })
+      .from(blogs)
+      .where(and(eq(blogs.slug, slug), eq(blogs.status, 'published')))
+      .limit(1);
+
+    if (!blog) {
+      return c.json({ error: 'Blog not found' }, 404);
+    }
+
+    const rows = await db
+      .select()
+      .from(blogComments)
+      .where(eq(blogComments.blogId, blog.id))
+      .orderBy(asc(blogComments.createdAt));
+
+    return c.json(rows);
+  })
+  .post(
+    '/s/:slug/comments',
+    checkJWT,
+    rateLimit({ prefix: 'blog-comment', limit: 10, windowSeconds: 600 }),
+    zValidator('json', createCommentSchema),
+    async (c) => {
+      const db = c.get('db');
+      const user = c.get('user')!;
+      const slug = c.req.param('slug');
+      const body = c.req.valid('json');
+
+      const [blog] = await db
+        .select({ id: blogs.id })
+        .from(blogs)
+        .where(and(eq(blogs.slug, slug), eq(blogs.status, 'published')))
+        .limit(1);
+
+      if (!blog) {
+        return c.json({ error: 'Blog not found' }, 404);
+      }
+
+      const now = new Date().toISOString();
+      const authorName = resolveCommentAuthorName(body.authorName, user);
+      const authorPicture = sanitizeAvatarUrl(
+        body.authorPicture || (typeof user.picture === 'string' ? user.picture : undefined)
+      );
+
+      const [created] = await db
+        .insert(blogComments)
+        .values({
+          id: crypto.randomUUID(),
+          blogId: blog.id,
+          userId: user.sub,
+          authorName,
+          authorPicture,
+          content: body.content,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .returning();
+
+      return c.json(created, 201);
+    }
+  )
+  .delete('/comments/:commentId', checkJWT, async (c) => {
+    const db = c.get('db');
+    const user = c.get('user')!;
+    const commentId = c.req.param('commentId');
+
+    const [existing] = await db
+      .select()
+      .from(blogComments)
+      .where(eq(blogComments.id, commentId))
+      .limit(1);
+
+    if (!existing) {
+      return c.json({ error: 'Comment not found' }, 404);
+    }
+
+    const isOwner = existing.userId === user.sub;
+    const isAdmin = user.roles.includes('admin');
+    if (!isOwner && !isAdmin) {
+      return c.json({ error: 'You are not authorized to delete this comment' }, 403);
+    }
+
+    await db.delete(blogComments).where(eq(blogComments.id, commentId));
+    return c.json({ id: existing.id });
+  })
   .get('/s/:slug', async (c) => {
     const db = c.get('db');
     const slug = c.req.param('slug');
