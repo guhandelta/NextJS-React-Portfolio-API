@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import app from '../src/index';
+import { isUniqueConstraintError } from '../src/routes/blogs';
 import { createTestContext, type TestContext } from './helpers/test-env';
 
 describe('Blogs API integration (/api/v1/blogs)', () => {
@@ -231,6 +232,12 @@ describe('Blogs API integration (/api/v1/blogs)', () => {
     );
     expect(r409.status).toBe(409);
 
+    expect(isUniqueConstraintError('non-error')).toBe(false);
+    expect(isUniqueConstraintError(new Error('plain error'))).toBe(false);
+    expect(isUniqueConstraintError(new Error('UNIQUE constraint failed'))).toBe(true);
+    expect(
+      isUniqueConstraintError(new Error('Failed query', { cause: new Error('UNIQUE constraint failed') }))
+    ).toBe(true);
     const genericErrEnv = {
       ...ctx.env,
       DB: {

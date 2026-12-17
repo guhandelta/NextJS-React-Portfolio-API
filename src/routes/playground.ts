@@ -33,7 +33,7 @@ const updateDemoSchema = createDemoSchema
     message: 'At least one field must be provided to update',
   });
 
-function isUniqueConstraintError(err: unknown): boolean {
+export function isUniqueConstraintError(err: unknown): boolean {
   return (
     err instanceof Error &&
     (err.message.includes('UNIQUE constraint failed') ||

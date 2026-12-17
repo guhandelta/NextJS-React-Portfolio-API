@@ -24,14 +24,8 @@ function decodeXmlEntities(str: string): string {
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&apos;|&#39;|&#x27;/g, "'")
-    .replace(/&#(\d+);/g, (_, dec: string) => {
-      const code = Number.parseInt(dec, 10);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
-    })
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex: string) => {
-      const code = Number.parseInt(hex, 16);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
-    })
+    .replace(/&#(\d+);/g, (_, dec: string) => String.fromCodePoint(Number.parseInt(dec, 10)))
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex: string) => String.fromCodePoint(Number.parseInt(hex, 16)))
     .trim();
 }
 
@@ -77,7 +71,7 @@ function parseYouTubeRss(xml: string): YouTubeVideo[] {
       thumbnail: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
       publishedAt,
       description,
-      views: Number.isNaN(views) ? null : views,
+      views,
       tags: classifyVideo(title, description),
     });
   }

@@ -55,6 +55,20 @@ describe('KV Rate Limiter middleware', () => {
     // No IP headers -> 'local' bucket
     const rLocal = await app.fetch(new Request('http://localhost/test'), ctx.env);
     expect(rLocal.status).toBe(200);
+
+    // Non-numeric cached KV counter falls back cleanly to 0
+    const corruptKvEnv = {
+      ...ctx.env,
+      CACHE: {
+        async get() {
+          return 'not-a-number';
+        },
+        async put() {},
+      } as unknown as KVNamespace,
+    };
+    const rCorrupt = await app.fetch(new Request('http://localhost/test'), corruptKvEnv);
+    expect(rCorrupt.status).toBe(200);
+    expect(rCorrupt.headers.get('X-RateLimit-Remaining')).toBe('1');
   });
 
   it('fails open when KV throws an Error or non-Error', async () => {

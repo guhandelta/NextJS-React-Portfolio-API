@@ -171,8 +171,8 @@ export async function getAuth0User(
 
     const profile = (await res.json()) as AuthorProfile;
     if (authorCache.size >= MAX_AUTHOR_CACHE_SIZE) {
-      const oldestKey = authorCache.keys().next().value;
-      if (oldestKey) authorCache.delete(oldestKey);
+      const oldestKey = authorCache.keys().next().value as string;
+      authorCache.delete(oldestKey);
     }
     authorCache.set(userId, { profile, expiresAt: now + 5 * 60_000 });
     return profile;

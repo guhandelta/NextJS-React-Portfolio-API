@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createDb } from '../src/db';
+import { blogs, playgroundDemos, siteProfile } from '../src/db/schema';
 import app from '../src/index';
 import { createTestContext, type TestContext } from './helpers/test-env';
 
@@ -190,6 +192,62 @@ describe('AI Endpoints integration (/api/v1/ai)', () => {
     const body = (await res.json()) as { answer: string; citations: unknown[] };
     expect(body.answer).toBe('No portfolio items yet.');
     expect(body.citations).toEqual([]);
+
+    // Exercise minimal profile (openTo=null, nowItems=[]), slugless published blog, URL-less demo, and non-string AI response
+    const db = createDb(ctx.env.DB);
+    await db.insert(siteProfile).values({
+      id: 'default',
+      name: 'Minimal',
+      headline: 'H',
+      subheadline: 'S',
+      bio: 'B',
+      tracks: [],
+      nowItems: [],
+      socials: [],
+      openTo: null,
+      updatedAt: '2026-12-08T00:00:00Z',
+    });
+    await db.insert(blogs).values({
+      id: 'blog-no-slug',
+      slug: null,
+      title: 'Slugless',
+      subTitle: 'Sub',
+      content: 'Body',
+      tags: [],
+      relatedVideoIds: [],
+      userId: 'u1',
+      status: 'published',
+      createdAt: '2026-12-08T00:00:00Z',
+      updatedAt: '2026-12-08T00:00:00Z',
+    });
+    await db.insert(playgroundDemos).values({
+      id: 'demo-no-url',
+      slug: 'demo-no-url',
+      title: 'No URL Demo',
+      category: 'ui',
+      summary: 'Summary',
+      techStack: [],
+      demoUrl: null,
+      codeUrl: null,
+      videoId: null,
+      previewMediaUrl: null,
+      featured: false,
+      sortOrder: 0,
+      createdAt: '2026-12-08T00:00:00Z',
+      updatedAt: '2026-12-08T00:00:00Z',
+    });
+
+    const envNonStr = withMockAi(async () => ({ response: 12345 }));
+    const resMin = await app.fetch(
+      new Request('http://localhost/api/v1/ai/ask', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'cf-connecting-ip': '10.0.0.10' },
+        body: JSON.stringify({ question: 'Tell me about minimal profile?' }),
+      }),
+      envNonStr
+    );
+    expect(resMin.status).toBe(200);
+    expect(((await resMin.json()) as { answer: string }).answer).toBe('');
   });
 
   it('POST /api/v1/ai/role-fit returns structured JSON, deterministic fallback, and 503 on AI error', async () => {

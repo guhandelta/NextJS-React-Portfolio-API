@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import app from '../src/index';
+import { isUniqueConstraintError } from '../src/routes/playground';
 import { createTestContext, type TestContext } from './helpers/test-env';
 
 describe('Playground API integration (/api/v1/playground)', () => {
@@ -177,6 +178,12 @@ describe('Playground API integration (/api/v1/playground)', () => {
 
   it('rethrows non-unique DB errors on POST and PATCH', async () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(isUniqueConstraintError('non-error')).toBe(false);
+    expect(isUniqueConstraintError(new Error('plain error'))).toBe(false);
+    expect(isUniqueConstraintError(new Error('UNIQUE constraint failed'))).toBe(true);
+    expect(
+      isUniqueConstraintError(new Error('Failed query', { cause: new Error('UNIQUE constraint failed') }))
+    ).toBe(true);
     const brokenEnv = {
       ...ctx.env,
       DB: {

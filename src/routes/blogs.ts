@@ -37,7 +37,7 @@ function makeBaseSlug(title: string): string {
   return base || 'post';
 }
 
-function isUniqueConstraintError(err: unknown): boolean {
+export function isUniqueConstraintError(err: unknown): boolean {
   return (
     err instanceof Error &&
     (err.message.includes('UNIQUE constraint failed') ||

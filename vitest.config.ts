@@ -4,6 +4,7 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['tests/**/*.test.ts'],
+    exclude: ['tests/e2e/**'],
     clearMocks: true,
     restoreMocks: true,
     coverage: {
@@ -14,7 +15,7 @@ export default defineConfig({
       thresholds: {
         lines: 100,
         functions: 100,
-        branches: 95,
+        branches: 100,
         statements: 100,
       },
     },

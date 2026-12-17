@@ -193,5 +193,38 @@ describe('Videos API integration (/api/v1/videos)', () => {
     fetchMock.mockResolvedValueOnce(new Response('<html>no id here</html>', { status: 200 }));
     const rNone = await app.fetch(new Request('http://localhost/api/v1/videos'), emptyHandleEnv);
     expect(((await rNone.json()) as { channel: { channelId: string | null } }).channel.channelId).toBeNull();
+
+    // 6. Non-Error rejections from KV get/put are logged and tolerated
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    fetchMock.mockResolvedValueOnce(new Response(SAMPLE_RSS, { status: 200 }));
+    const strKvEnv = {
+      ...ctx.env,
+      CACHE: {
+        async get() {
+          throw 'kv get string err';
+        },
+        async put() {
+          throw 'kv put string err';
+        },
+      } as unknown as KVNamespace,
+    };
+    const rStrKv = await app.fetch(new Request('http://localhost/api/v1/videos'), strKvEnv);
+    expect(rStrKv.status).toBe(200);
+
+    fetchMock.mockResolvedValueOnce(new Response(SAMPLE_RSS, { status: 200 }));
+    const errKvPutEnv = {
+      ...ctx.env,
+      CACHE: {
+        async get() {
+          return null;
+        },
+        async put() {
+          throw new Error('kv put error');
+        },
+      } as unknown as KVNamespace,
+    };
+    const rErrKvPut = await app.fetch(new Request('http://localhost/api/v1/videos'), errKvPutEnv);
+    expect(rErrKvPut.status).toBe(200);
+    expect(warnSpy).toHaveBeenCalled();
   });
 });
