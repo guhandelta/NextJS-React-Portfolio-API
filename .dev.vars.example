@@ -5,7 +5,7 @@
 # Public Auth0 vars live in wrangler.jsonc (override here only if needed)
 AUTH0_DOMAIN=https://guhaprasaanth.auth0.com
 AUTH0_AUDIENCE=https://guhaprasaanth.auth0.com/api/v2/
-AUTH0_NAMESPACE=https://guhaprasaanth.com
+AUTH0_NAMESPACE=https://guhaprasaanth-portfolio.com
 
 # Optional M2M credentials for dynamic Auth0 blog author lookup (falls back cleanly if omitted).
 # AUTH0_TOKEN_URL and AUTH0_MGMT_AUDIENCE default automatically from AUTH0_DOMAIN.
