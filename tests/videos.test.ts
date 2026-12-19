@@ -126,13 +126,121 @@ describe('Videos API integration (/api/v1/videos)', () => {
     expect(((await rBrokenKv.json()) as { count: number }).count).toBe(4);
     expect(warnSpy).toHaveBeenCalled();
 
-    // RSS non-200 & network error -> graceful empty array
+    // RSS 503 -> Innertube browse JSON fallback (covers lockupViewModel & videoRenderer variants)
     await ctx.env.CACHE.delete('youtube:videos:UC59rNuAbYgOS-IWkQz3tw1g');
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('err', { status: 502 }));
+    const innertubePayload = {
+      contents: {
+        items: [
+          null,
+          'primitive',
+          {
+            contentId: 'abc12345678',
+            metadata: {
+              lockupMetadataViewModel: {
+                title: { content: '  React   to   FastAPI  ' },
+                metadata: {
+                  contentMetadataViewModel: {
+                    metadataRows: [
+                      {
+                        metadataParts: [
+                          { text: { content: '10 views' } },
+                          { text: { content: '2 hours ago' } },
+                        ],
+                      },
+                    ],
+                  },
+                },
+              },
+            },
+          },
+          // Duplicate lockup contentId skipped
+          {
+            contentId: 'abc12345678',
+            metadata: { lockupMetadataViewModel: { title: { content: 'Dup' } } },
+          },
+          // Lockup with empty title and single-part metadata skipped
+          {
+            contentId: 'empty123456',
+            metadata: { lockupMetadataViewModel: {} },
+          },
+          // Lockup with single-part metadata and no rows
+          {
+            contentId: 'single12345',
+            metadata: {
+              lockupMetadataViewModel: {
+                title: { content: 'Single Metadata Video' },
+                metadata: {
+                  contentMetadataViewModel: {
+                    metadataRows: [{ metadataParts: [{ text: { content: '1 day ago' } }] }],
+                  },
+                },
+              },
+            },
+          },
+          {
+            contentId: 'norows12345',
+            metadata: { lockupMetadataViewModel: { title: { content: 'No Rows Video' } } },
+          },
+          // Legacy videoRenderer (runs title)
+          {
+            videoRenderer: {
+              videoId: 'vrRuns12345',
+              title: { runs: [{ text: 'Legacy Runs Title' }] },
+              publishedTimeText: { simpleText: '3 days ago' },
+            },
+          },
+          // Duplicate videoRenderer skipped
+          {
+            videoRenderer: {
+              videoId: 'vrRuns12345',
+              title: { simpleText: 'Duplicate VR' },
+            },
+          },
+          // Legacy videoRenderer (simpleText title, no publishedTimeText)
+          {
+            videoRenderer: {
+              videoId: 'vrSimple123',
+              title: { simpleText: 'Simple Text Video' },
+            },
+          },
+          // Empty title videoRenderer skipped
+          {
+            videoRenderer: {
+              videoId: 'vrEmpty1234',
+              title: {},
+            },
+          },
+        ],
+      },
+    };
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response('err', { status: 503 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(innertubePayload), { status: 200 }));
+    const rFallback = await app.fetch(new Request('http://localhost/api/v1/videos'), ctx.env);
+    const bodyFallback = (await rFallback.json()) as {
+      count: number;
+      videos: Array<{ videoId: string; title: string; publishedAt: string }>;
+    };
+    expect(bodyFallback.count).toBe(5);
+    expect(bodyFallback.videos[0].title).toBe('React to FastAPI');
+    expect(bodyFallback.videos[0].publishedAt).toBe('2 hours ago');
+    expect(bodyFallback.videos[1].publishedAt).toBe('1 day ago');
+    expect(bodyFallback.videos[2].publishedAt).toBe('');
+    expect(bodyFallback.videos[3].title).toBe('Legacy Runs Title');
+    expect(bodyFallback.videos[4].title).toBe('Simple Text Video');
+
+    // RSS non-200 + Innertube non-200 -> graceful empty array
+    await ctx.env.CACHE.delete('youtube:videos:UC59rNuAbYgOS-IWkQz3tw1g');
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response('err', { status: 502 }))
+      .mockResolvedValueOnce(new Response('err', { status: 502 }));
     const r502 = await app.fetch(new Request('http://localhost/api/v1/videos'), ctx.env);
     expect(((await r502.json()) as { videos: unknown[] }).videos).toEqual([]);
 
-    vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new Error('timeout'));
+    // RSS network error + Innertube network error -> graceful empty array
+    vi.spyOn(globalThis, 'fetch')
+      .mockRejectedValueOnce(new Error('timeout'))
+      .mockRejectedValueOnce(new Error('innertube down'));
     const rTimeout = await app.fetch(new Request('http://localhost/api/v1/videos'), ctx.env);
     expect(((await rTimeout.json()) as { videos: unknown[] }).videos).toEqual([]);
   });

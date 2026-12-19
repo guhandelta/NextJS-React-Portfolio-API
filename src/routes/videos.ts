@@ -154,7 +154,122 @@ async function resolveChannelId(env: EnvBindings): Promise<string | null> {
   }
 }
 
-/** Fetches latest channel videos via YouTube's zero-quota RSS feed with 1h Cloudflare KV caching. */
+const VIDEO_ID_PATTERN = /^[A-Za-z0-9_-]{11}$/;
+
+/**
+ * Extracts deduplicated channel videos from YouTube's `youtubei/v1/browse` JSON response.
+ * Supports both `lockupViewModel` (current YouTube layout) and legacy `videoRenderer` nodes.
+ */
+export function parseYouTubeBrowseData(data: unknown): YouTubeVideo[] {
+  const videos: YouTubeVideo[] = [];
+  const seen = new Set<string>();
+
+  const walk = (node: unknown): void => {
+    if (!node || typeof node !== 'object') return;
+    const obj = node as Record<string, unknown>;
+
+    const contentId = obj.contentId;
+    const metadata = obj.metadata as Record<string, unknown> | undefined;
+    const lockup = metadata?.lockupMetadataViewModel as Record<string, unknown> | undefined;
+    if (typeof contentId === 'string' && VIDEO_ID_PATTERN.test(contentId) && lockup) {
+      if (!seen.has(contentId)) {
+        const titleObj = lockup.title as { content?: string } | undefined;
+        const rawTitle = typeof titleObj?.content === 'string' ? titleObj.content : '';
+        const title = rawTitle.replace(/\s+/g, ' ').trim();
+        if (title) {
+          seen.add(contentId);
+          const metaView = lockup.metadata as
+            | { contentMetadataViewModel?: { metadataRows?: Array<{ metadataParts?: Array<{ text?: { content?: string } }> }> } }
+            | undefined;
+          const parts = metaView?.contentMetadataViewModel?.metadataRows?.[0]?.metadataParts ?? [];
+          const publishedAt = parts[1]?.text?.content ?? parts[0]?.text?.content ?? '';
+          videos.push({
+            videoId: contentId,
+            title,
+            url: `https://www.youtube.com/watch?v=${contentId}`,
+            thumbnail: `https://i.ytimg.com/vi/${contentId}/hqdefault.jpg`,
+            publishedAt,
+            description: '',
+            views: null,
+            tags: classifyVideo(title, ''),
+          });
+        }
+      }
+      return;
+    }
+
+    const vr = obj.videoRenderer as
+      | {
+          videoId?: unknown;
+          title?: { runs?: Array<{ text?: string }>; simpleText?: string };
+          publishedTimeText?: { simpleText?: string };
+        }
+      | undefined;
+    if (vr && typeof vr.videoId === 'string' && VIDEO_ID_PATTERN.test(vr.videoId)) {
+      if (!seen.has(vr.videoId)) {
+        const rawTitle = vr.title?.runs?.[0]?.text ?? vr.title?.simpleText ?? '';
+        const title = rawTitle.replace(/\s+/g, ' ').trim();
+        if (title) {
+          seen.add(vr.videoId);
+          videos.push({
+            videoId: vr.videoId,
+            title,
+            url: `https://www.youtube.com/watch?v=${vr.videoId}`,
+            thumbnail: `https://i.ytimg.com/vi/${vr.videoId}/hqdefault.jpg`,
+            publishedAt: vr.publishedTimeText?.simpleText ?? '',
+            description: '',
+            views: null,
+            tags: classifyVideo(title, ''),
+          });
+        }
+      }
+      return;
+    }
+
+    for (const value of Object.values(obj)) {
+      walk(value);
+    }
+  };
+
+  walk(data);
+  return videos;
+}
+
+async function fetchInnertubeChannelVideos(channelId: string): Promise<YouTubeVideo[]> {
+  try {
+    const res = await fetch('https://www.youtube.com/youtubei/v1/browse?prettyPrint=false', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'user-agent': 'PortfolioAPI/2.0',
+      },
+      body: JSON.stringify({
+        context: {
+          client: {
+            clientName: 'WEB',
+            clientVersion: '2.20250101.00.00',
+            hl: 'en',
+            gl: 'US',
+          },
+        },
+        browseId: channelId,
+        params: 'EgZ2aWRlb3PyBgQKAjoA',
+      }),
+      signal: AbortSignal.timeout(6000),
+    });
+
+    if (!res.ok) return [];
+    const data = (await res.json()) as unknown;
+    return parseYouTubeBrowseData(data);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Fetches latest channel videos via YouTube's RSS feed with 1h Cloudflare KV caching.
+ * Automatically falls back to YouTube's Innertube browse JSON API when RSS fails or returns 5xx.
+ */
 export async function fetchChannelVideos(
   env: EnvBindings
 ): Promise<{ videos: YouTubeVideo[]; channelId: string | null; cached: boolean }> {
@@ -181,31 +296,35 @@ export async function fetchChannelVideos(
       signal: AbortSignal.timeout(5000),
     });
 
-    if (!res.ok) {
-      return { videos: [], channelId, cached: false };
+    if (res.ok) {
+      const xml = await res.text();
+      const videos = parseYouTubeRss(xml);
+
+      if (videos.length > 0) {
+        await safeKvPut(env.CACHE, cacheKey, JSON.stringify(videos), VIDEOS_TTL_SECONDS);
+      }
+
+      return { videos, channelId, cached: false };
     }
-
-    const xml = await res.text();
-    const videos = parseYouTubeRss(xml);
-
-    if (videos.length > 0) {
-      await safeKvPut(env.CACHE, cacheKey, JSON.stringify(videos), VIDEOS_TTL_SECONDS);
-    }
-
-    return { videos, channelId, cached: false };
   } catch {
-    return { videos: [], channelId, cached: false };
+    // Fall through to Innertube browse fallback below
   }
+
+  const fallbackVideos = await fetchInnertubeChannelVideos(channelId);
+  if (fallbackVideos.length > 0) {
+    await safeKvPut(env.CACHE, cacheKey, JSON.stringify(fallbackVideos), VIDEOS_TTL_SECONDS);
+  }
+  return { videos: fallbackVideos, channelId, cached: false };
 }
 
 export const videosRoute = new Hono<AppEnv>()
   .get('/', async (c) => {
     const tagParam = c.req.query('tag')?.toLowerCase() as VideoTrack | undefined;
     const limitParam = c.req.query('limit');
-    const parsedLimit = limitParam ? Number.parseInt(limitParam, 10) : 15;
+    const parsedLimit = limitParam ? Number.parseInt(limitParam, 10) : 24;
     const limit = Number.isNaN(parsedLimit)
-      ? 15
-      : Math.min(Math.max(parsedLimit, 1), 15);
+      ? 24
+      : Math.min(Math.max(parsedLimit, 1), 30);
 
     const handle = c.env.YOUTUBE_CHANNEL_HANDLE || '@guhandelta';
     const { videos, channelId, cached } = await fetchChannelVideos(c.env);

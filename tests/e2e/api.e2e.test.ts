@@ -72,6 +72,11 @@ describe('Portfolio API Live E2E (Cloudflare Workers)', () => {
     const promptsRes = await fetch(`${API_BASE}/api/v1/ai/prompts`);
     expect(promptsRes.status).toBe(200);
     expect(((await promptsRes.json()) as { prompts: string[] }).prompts.length).toBeGreaterThan(0);
+
+    const videosRes = await fetch(`${API_BASE}/api/v1/videos?limit=24`);
+    expect(videosRes.status).toBe(200);
+    const videosBody = (await videosRes.json()) as { count: number; videos: Array<{ videoId: string }> };
+    expect(videosBody.videos.length).toBeGreaterThan(0);
   });
 
   it('rejects unauthenticated requests to all admin endpoints with HTTP 401', async () => {
