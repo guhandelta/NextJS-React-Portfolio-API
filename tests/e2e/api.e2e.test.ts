@@ -12,6 +12,10 @@ describe('Portfolio API Live E2E (Cloudflare Workers)', () => {
     expect(root.name).toBe('portfolio-api');
     expect(root.runtime).toBe('cloudflare-workers');
     expect(root.endpoints).toContain('/api/v1/portfolios');
+    expect(root.endpoints).toContain('/api/v1/videos');
+    expect(root.endpoints).toContain('/api/v1/videos/featured');
+    expect(root.endpoints).toContain('/api/v1/analytics/visit');
+    expect(root.endpoints).toContain('/api/v1/analytics/stats');
 
     const healthRes = await fetch(`${API_BASE}/health`);
     expect(healthRes.status).toBe(200);
@@ -45,7 +49,7 @@ describe('Portfolio API Live E2E (Cloudflare Workers)', () => {
     expect(missingRes.status).toBe(404);
   });
 
-  it('serves published blogs, slug lookups, profile, playground demos, and AI prompts', async () => {
+  it('serves published blogs, slug lookups, profile, playground demos, AI prompts, and videos', async () => {
     const blogsRes = await fetch(`${API_BASE}/api/v1/blogs`);
     expect(blogsRes.status).toBe(200);
     const blogs = (await blogsRes.json()) as Array<{ blog: { slug: string } }>;
@@ -75,30 +79,49 @@ describe('Portfolio API Live E2E (Cloudflare Workers)', () => {
 
     const videosRes = await fetch(`${API_BASE}/api/v1/videos?limit=24`);
     expect(videosRes.status).toBe(200);
-    const videosBody = (await videosRes.json()) as { count: number; videos: Array<{ videoId: string }> };
+    const videosBody = (await videosRes.json()) as {
+      channel: { channelId: string };
+      count: number;
+      videos: Array<{ videoId: string; title: string; url: string; thumbnail: string }>;
+    };
+    expect(videosBody.channel.channelId).toBe('UC59rNuAbYgOS-IWkQz3tw1g');
     expect(videosBody.videos.length).toBeGreaterThan(0);
+    expect(videosBody.videos[0]).toMatchObject({
+      videoId: expect.any(String),
+      title: expect.any(String),
+      url: expect.stringContaining('https://www.youtube.com/watch?v='),
+      thumbnail: expect.stringMatching(/^https:\/\//),
+    });
+
+    const featuredRes = await fetch(`${API_BASE}/api/v1/videos/featured`);
+    expect(featuredRes.status).toBe(200);
+    const featuredBody = (await featuredRes.json()) as { videos: unknown[] };
+    expect(featuredBody.videos.length).toBeGreaterThan(0);
+    expect(featuredBody.videos.length).toBeLessThanOrEqual(3);
   });
 
-  it('rejects unauthenticated requests to all admin endpoints with HTTP 401', async () => {
-    const adminChecks: Array<[string, string]> = [
+  it('rejects unauthenticated requests to all protected endpoints with HTTP 401', async () => {
+    const protectedChecks: Array<[string, string]> = [
       ['POST', '/api/v1/portfolios'],
       ['PATCH', '/api/v1/portfolios/portfolio-19'],
       ['DELETE', '/api/v1/portfolios/portfolio-19'],
       ['GET', '/api/v1/blogs/me'],
       ['POST', '/api/v1/blogs'],
       ['PATCH', '/api/v1/blogs/blog-07'],
+      ['POST', '/api/v1/blogs/s/accessibility-a11y-by-default/comments'],
+      ['DELETE', '/api/v1/blogs/comments/nonexistent-id'],
       ['PUT', '/api/v1/profile'],
       ['POST', '/api/v1/playground'],
       ['GET', '/api/v1/analytics/stats'],
     ];
 
-    for (const [method, path] of adminChecks) {
+    for (const [method, path] of protectedChecks) {
       const res = await fetch(`${API_BASE}${path}`, {
         method,
         headers: { 'content-type': 'application/json' },
         body: method === 'GET' || method === 'DELETE' ? undefined : JSON.stringify({}),
       });
-      expect(res.status).toBe(401);
+      expect(res.status, `${method} ${path} should return 401`).toBe(401);
     }
   });
 
@@ -108,15 +131,25 @@ describe('Portfolio API Live E2E (Cloudflare Workers)', () => {
     expect(await res.json()).toEqual({ error: 'Route not found' });
   });
 
-  it('records public visit analytics without requiring authentication', async () => {
-    const res = await fetch(`${API_BASE}/api/v1/analytics/visit`, {
+  it('records public visit analytics and skips internal/admin routes', async () => {
+    const publicRes = await fetch(`${API_BASE}/api/v1/analytics/visit`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ path: '/' }),
+      body: JSON.stringify({ path: '/videos' }),
     });
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as { ok: boolean; recorded: boolean };
-    expect(body.ok).toBe(true);
-    expect(body.recorded).toBe(true);
+    expect(publicRes.status).toBe(200);
+    const publicBody = (await publicRes.json()) as { ok: boolean; recorded: boolean };
+    expect(publicBody.ok).toBe(true);
+    expect(publicBody.recorded).toBe(true);
+
+    const adminRes = await fetch(`${API_BASE}/api/v1/analytics/visit`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ path: '/admin' }),
+    });
+    expect(adminRes.status).toBe(200);
+    const adminBody = (await adminRes.json()) as { ok: boolean; recorded: boolean };
+    expect(adminBody.ok).toBe(true);
+    expect(adminBody.recorded).toBe(false);
   });
 });

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import { rateLimit } from '../src/middleware/rate-limit';
 import type { AppEnv } from '../src/types';
@@ -9,6 +9,15 @@ describe('KV Rate Limiter middleware', () => {
 
   beforeAll(async () => {
     ctx = await createTestContext();
+  });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-06-15T12:00:10.000Z'));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   afterAll(async () => {
