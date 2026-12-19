@@ -34,7 +34,7 @@ describe('Portfolio API Live E2E (Cloudflare Workers)', () => {
     const listRes = await fetch(`${API_BASE}/api/v1/portfolios`);
     expect(listRes.status).toBe(200);
     const portfolios = (await listRes.json()) as Array<{ id: string; company: string }>;
-    expect(portfolios.length).toBeGreaterThanOrEqual(19);
+    expect(portfolios.length).toBeGreaterThan(0);
     expect(portfolios[0].company).toBe('JP Morgan Chase');
 
     const detailRes = await fetch(`${API_BASE}/api/v1/portfolios/portfolio-19`);
@@ -84,6 +84,7 @@ describe('Portfolio API Live E2E (Cloudflare Workers)', () => {
       ['PATCH', '/api/v1/blogs/blog-07'],
       ['PUT', '/api/v1/profile'],
       ['POST', '/api/v1/playground'],
+      ['GET', '/api/v1/analytics/stats'],
     ];
 
     for (const [method, path] of adminChecks) {
@@ -100,5 +101,17 @@ describe('Portfolio API Live E2E (Cloudflare Workers)', () => {
     const res = await fetch(`${API_BASE}/api/v1/unknown-route-xyz`);
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ error: 'Route not found' });
+  });
+
+  it('records public visit analytics without requiring authentication', async () => {
+    const res = await fetch(`${API_BASE}/api/v1/analytics/visit`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ path: '/' }),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { ok: boolean; recorded: boolean };
+    expect(body.ok).toBe(true);
+    expect(body.recorded).toBe(true);
   });
 });

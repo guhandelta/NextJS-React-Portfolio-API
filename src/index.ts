@@ -4,6 +4,7 @@ import { HTTPException } from 'hono/http-exception';
 import { logger } from 'hono/logger';
 import { createDb } from './db';
 import { aiRoute } from './routes/ai';
+import { analyticsRoute } from './routes/analytics';
 import { blogsRoute } from './routes/blogs';
 import { playgroundRoute } from './routes/playground';
 import { portfoliosRoute } from './routes/portfolios';
@@ -48,6 +49,8 @@ app.get('/', (c) =>
       '/api/v1/ai/ask',
       '/api/v1/ai/role-fit',
       '/api/v1/ai/tldr',
+      '/api/v1/analytics/visit',
+      '/api/v1/analytics/stats',
     ],
   })
 );
@@ -65,7 +68,8 @@ const routes = app
   .route('/api/v1/profile', profileRoute)
   .route('/api/v1/playground', playgroundRoute)
   .route('/api/v1/videos', videosRoute)
-  .route('/api/v1/ai', aiRoute);
+  .route('/api/v1/ai', aiRoute)
+  .route('/api/v1/analytics', analyticsRoute);
 
 app.notFound((c) => c.json({ error: 'Route not found' }, 404));
 

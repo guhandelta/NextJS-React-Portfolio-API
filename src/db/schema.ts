@@ -1,4 +1,4 @@
-import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
 export interface ProfileTrack {
   title: string;
@@ -99,10 +99,25 @@ export const blogComments = sqliteTable('blog_comments', {
   updatedAt: text('updated_at').notNull(),
 });
 
+/** Daily aggregated public page-visit counts powering `/admin` analytics. */
+export const pageVisits = sqliteTable(
+  'page_visits',
+  {
+    visitDate: text('visit_date').notNull(),
+    path: text('path').notNull(),
+    count: integer('count').notNull().default(0),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => ({
+    pk: primaryKey({ columns: [table.visitDate, table.path] }),
+  })
+);
+
 export type Portfolio = typeof portfolios.$inferSelect;
 export type NewPortfolio = typeof portfolios.$inferInsert;
 export type Blog = typeof blogs.$inferSelect;
 export type NewBlog = typeof blogs.$inferInsert;
 export type BlogComment = typeof blogComments.$inferSelect;
+export type PageVisit = typeof pageVisits.$inferSelect;
 export type SiteProfile = typeof siteProfile.$inferSelect;
 export type PlaygroundDemo = typeof playgroundDemos.$inferSelect;

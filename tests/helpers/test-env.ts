@@ -107,6 +107,7 @@ export async function createTestContext(
   };
 
   const resetDb = async () => {
+    await db.prepare('DELETE FROM page_visits').run();
     await db.prepare('DELETE FROM blog_comments').run();
     await db.prepare('DELETE FROM portfolios').run();
     await db.prepare('DELETE FROM blogs').run();
